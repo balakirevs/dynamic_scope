@@ -1,5 +1,6 @@
 require 'active_support'
 require 'active_support/core_ext/object/blank'
+require 'active_support/time'
 require 'dynamic_scope/version'
 require 'dynamic_scope/error'
 require 'dynamic_scope/processor'

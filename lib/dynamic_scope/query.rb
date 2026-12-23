@@ -1,8 +1,4 @@
-require 'dynamic_scope/query_helpers'
-
 class DynamicScope::Query
-  include DynamicScope::QueryHelpers
-
   class UnknownKey < DynamicScope::Error; end
   class MissingRequiredKey < DynamicScope::Error; end
   class UnallowedOperator < DynamicScope::Error; end
@@ -25,8 +21,11 @@ class DynamicScope::Query
     boolean:     [:eq, :not_eq]
   }.freeze
 
+  LIST_OPERATORS = [:in, :not_in].freeze
   NEGATIVE_OPERATORS = [:not_eq, :does_not_match, :not_in].freeze
 
+  TRUE_VALUES = ['1', 'true', true].freeze
+  FALSE_VALUES = ['0', 'false', false].freeze
   LIKE_PATTERNS = { matches: '%%%s%%', does_not_match: '%%%s%%', begins_with: '%s%%', ends_with: '%%%s' }.freeze
   LIKE_ESCAPE = '\\'.freeze
 
@@ -49,20 +48,18 @@ class DynamicScope::Query
   def arel_query
     arel = scope_klass.arel_table[attribute_name]
     aq = like? ? arel.send(like_operator, like_pattern, LIKE_ESCAPE) : arel.send(operator, value_for_arel)
-    if query_param_truthy?(param(:null) || query_config[:null]) and NEGATIVE_OPERATORS.include?(operator)
+    if TRUE_VALUES.include?(param(:null) || query_config[:null]) and NEGATIVE_OPERATORS.include?(operator)
       aq = aq.or(arel.eq(nil))
     end
     aq
   end
 
   def scope
-    return nil if value.blank?
-    if custom_scope?
-      custom_scope = ungrouped(scope_klass.send(custom_scope_name, operator, value))
-      query_config[:relation] && custom_scope ? @scope.merge(custom_scope) : custom_scope
-    else
-      @scope.where(arel_query)
-    end
+    return if raw_value.to_s.strip.empty?
+    return @scope.where(arel_query) unless custom_scope?
+
+    custom_scope = ungrouped(scope_klass.send(custom_scope_name, operator, value))
+    query_config[:relation] && custom_scope ? @scope.merge(custom_scope) : custom_scope
   end
 
   def operator
@@ -78,42 +75,71 @@ class DynamicScope::Query
     (query_config[:attribute_name] || query_key).to_sym
   end
 
+  def raw_value
+    query_config[:value].is_a?(Proc) ? query_config[:value].call(param(:value)) : param(:value)
+  end
+
   def value
-    val = query_config[:value].is_a?(Proc) ? query_config[:value].call(param(:value)) : param(:value)
-    return nil if val.nil? || val.to_s.strip.length == 0
+    invalid_value! if raw_value.respond_to?(:each)
+
     case type
-    when :string
-      val.to_s
-    when :integer
-      val.to_s.include?(',') ? val.split(',').map(&:to_i) : val.to_i
-    when :enum
-      val.split(',').each do |v|
-        unless allowed_values.include?(v)
-          invalid_value!(v)
-        end
-      end
-      val
-    when :year
-      val.to_s
-    when :month
-      val.to_s
-    when :date, :date_future
-      Date.parse(val.to_s)
-    when :datetime
-      DateTime.parse(val.to_s)
-    when :boolean
-      if ['1', 'true', true].include?(val)
-        true
-      elsif ['0', 'false', false].include?(val)
-        false
-      end
+    when :string, :year, :month then raw_value.to_s
+    when :integer then integer_value
+    when :enum then enum_value
+    when :date, :date_future then Date.parse(raw_value.to_s)
+    when :datetime then datetime_value
+    when :boolean then boolean_value
     end
   rescue Date::Error
-    invalid_value!(val)
+    invalid_value!
+  end
+
+  # Text without a number is 0, as in String#to_i.
+  def integer_value
+    text = raw_value.to_s
+    return text.to_i unless text.include?(',')
+
+    list_operator? ? text.split(',').map(&:to_i) : invalid_value!
+  end
+
+  # A custom scope receives the text as it came, also for a list.
+  def enum_value
+    unknown = enum_list - allowed_values
+    invalid_value!(unknown.join(', ')) if unknown.any?
+
+    raw_value.to_s
+  end
+
+  # "a,b" is a list of two values. "a\\,b" is one value with a comma.
+  def enum_list
+    text = raw_value.to_s
+    return [text] if allowed_values.include?(text)
+
+    text.split(/(?<!\\),/).map { |item| item.gsub('\\,', ',') }
+  end
+
+  def boolean_value
+    return true if TRUE_VALUES.include?(raw_value)
+    return false if FALSE_VALUES.include?(raw_value)
+
+    invalid_value!
+  end
+
+  # Time.zone.parse returns nil for text without a date, and raises ArgumentError for an invalid date.
+  def datetime_value
+    zone = Time.zone || ActiveSupport::TimeZone['UTC']
+    zone.parse(raw_value.to_s) || invalid_value!
+  rescue ArgumentError
+    invalid_value!
   end
 
   def value_for_arel
-    type == :enum && [:in, :not_in].include?(operator) ? value.split(',') : value
+    checked = value
+    type == :enum && list_operator? ? enum_list : checked
+  end
+
+  def list_operator?
+    LIST_OPERATORS.include?(operator)
   end
 
   def like?
@@ -153,7 +179,7 @@ class DynamicScope::Query
     @query[name].nil? ? @query[name.to_s] : @query[name]
   end
 
-  def invalid_value!(invalid)
+  def invalid_value!(invalid = raw_value)
     raise InvalidValue, "Query (#{@query}) has invalid value: #{invalid}"
   end
 

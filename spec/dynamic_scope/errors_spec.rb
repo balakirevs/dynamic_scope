@@ -40,6 +40,14 @@ RSpec.describe DynamicScope::Error do
     expect { filter([:kind, :in, 'bill,letter']) }.to raise_query_error(:InvalidValue, /letter/)
   end
 
+  it 'reports a value that is an array or a hash' do
+    [%w[bill offer], { 'a' => 'bill' }].each do |value|
+      %i[name size kind important signed_on].each do |key|
+        expect { filter([key, :eq, value]) }.to raise_query_error(:InvalidValue, /bill/)
+      end
+    end
+  end
+
   it 'reports an invalid date' do
     expect { filter([:signed_on, :eq, '2026-13-45']) }.to raise_query_error(:InvalidValue, /2026-13-45/)
     expect { filter([:due_at, :eq, '2026-13-45']) }.to raise_query_error(:InvalidValue, /2026-13-45/)

@@ -51,9 +51,12 @@ RSpec.describe 'filter types' do
       expect(filter([:size, :eq, 1])).to contain_exactly(small)
     end
 
-    it 'finds nothing for a list with an operator that takes one value (bug in 0.5.4)' do
-      expect(sql(filter([:size, :eq, '1,2']))).to end_with('documents.size = NULL')
-      expect(filter([:size, :gteq, '1,2'])).to be_empty
+    it 'accepts a list only for in and not_in' do
+      expect(filter([:size_in, :in, '1,3'])).to contain_exactly(small, large)
+
+      %i[eq not_eq gteq lteq].product(%i[size size_in]).each do |operator, key|
+        expect { filter([key, operator, '1,2']) }.to raise_error(DynamicScope::Query::InvalidValue, /1,2/)
+      end
     end
   end
 
@@ -73,9 +76,10 @@ RSpec.describe 'filter types' do
       expect(filter([:kind_in, :eq, 'bill,offer'])).to contain_exactly(bill, offer)
     end
 
-    it 'rejects a value that contains a comma (bug in 0.5.4)' do
-      expect { filter([:kind, :eq, 'terms, signed']) }.to raise_error(DynamicScope::Query::InvalidValue)
-      expect { filter([:kind, :in, 'bill,terms\, signed']) }.to raise_error(DynamicScope::Query::InvalidValue)
+    it 'accepts a value that contains a comma, escaped with a backslash in a list' do
+      expect(filter([:kind, :eq, 'terms, signed'])).to contain_exactly(terms)
+      expect(filter([:kind, :in, 'terms, signed'])).to contain_exactly(terms)
+      expect(filter([:kind, :in, 'bill,terms\, signed'])).to contain_exactly(bill, terms)
     end
   end
 
@@ -90,10 +94,15 @@ RSpec.describe 'filter types' do
       end
     end
 
-    it 'ignores false and unknown values (bug in 0.5.4)' do
-      ['0', 'false', false, 'maybe'].each do |value|
-        expect(filter([:important, :eq, value])).to contain_exactly(important, unimportant)
+    it 'finds false values' do
+      ['0', 'false', false].each do |value|
+        expect(filter([:important, :eq, value])).to contain_exactly(unimportant)
+        expect(filter([:important, :not_eq, value])).to contain_exactly(important)
       end
+    end
+
+    it 'rejects other values' do
+      expect { filter([:important, :eq, 'maybe']) }.to raise_error(DynamicScope::Query::InvalidValue, /maybe/)
     end
   end
 
@@ -124,8 +133,15 @@ RSpec.describe 'filter types' do
       expect(filter([:due_at, :eq, '2026-05-10T11:00:00+02:00'])).to contain_exactly(morning)
     end
 
-    it 'reads a value without an offset as UTC, whatever the time zone (bug in 0.5.4)' do
+    it 'reads a value without an offset in Time.zone' do
       Time.use_zone('Bern') do
+        expect(filter([:due_at, :eq, '2026-05-10T11:00'])).to contain_exactly(morning)
+        expect(filter([:due_at, :eq, '2026-05-10T09:00:00Z'])).to contain_exactly(morning)
+      end
+    end
+
+    it 'reads a value without an offset as UTC when Time.zone is not set' do
+      Time.use_zone(nil) do
         expect(filter([:due_at, :eq, '2026-05-10T09:00'])).to contain_exactly(morning)
       end
     end
