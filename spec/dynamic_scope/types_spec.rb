@@ -15,8 +15,16 @@ RSpec.describe 'filter types' do
       expect(filter([:name, :ends_with, 'house'])).to contain_exactly(tract)
     end
 
-    it 'treats % and _ as wildcards (bug in 0.5.4)' do
-      expect(filter([:name, :matches, '_'])).to contain_exactly(contract, tract)
+    it 'treats %, _ and \\ as normal characters' do
+      discount = Document.create!(name: '100% off')
+      path = Document.create!(name: 'a_b\\c')
+
+      expect(filter([:name, :matches, '%'])).to contain_exactly(discount)
+      expect(filter([:name, :matches, '_'])).to contain_exactly(path)
+      expect(filter([:name, :matches, '\\'])).to contain_exactly(path)
+      expect(filter([:name, :begins_with, '100%'])).to contain_exactly(discount)
+      expect(filter([:name, :ends_with, '_b\\c'])).to contain_exactly(path)
+      expect(filter([:name, :does_not_match, '%'])).to contain_exactly(contract, tract, path)
     end
   end
 

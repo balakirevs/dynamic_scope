@@ -33,6 +33,9 @@ class DynamicScope::Query
 
   NEGATIVE_OPERATORS = [:not_eq, :does_not_match, :not_in].freeze
 
+  LIKE_PATTERNS = { matches: '%%%s%%', does_not_match: '%%%s%%', begins_with: '%s%%', ends_with: '%%%s' }.freeze
+  LIKE_ESCAPE = '\\'.freeze
+
   attr_accessor :query, :config
 
   def initialize(_scope, _query, _config)
@@ -50,7 +53,7 @@ class DynamicScope::Query
 
   def arel_query
     arel = scope_klass.arel_table[attribute_name]
-    aq = arel.send(operator_for_arel, value_for_arel)
+    aq = like? ? arel.send(like_operator, like_pattern, LIKE_ESCAPE) : arel.send(operator, value_for_arel)
     if query_param_truthy?(@query[:null] || query_config[:null]) and NEGATIVE_OPERATORS.include?(operator)
       aq = aq.or(arel.eq(nil))
     end
@@ -113,26 +116,16 @@ class DynamicScope::Query
   end
 
   def value_for_arel
-    case type
-    when :string
-      if [:matches, :does_not_match].include?(operator)
-        "%#{value}%"
-      elsif [:begins_with].include?(operator)
-        "#{value}%"
-      elsif [:ends_with].include?(operator)
-        "%#{value}"
-      else
-        value
-      end
-    when :enum
-      if [:in, :not_in].include?(operator)
-        value.split(',')
-      else
-        value
-      end
-    else
-      value
-    end
+    type == :enum && [:in, :not_in].include?(operator) ? value.split(',') : value
+  end
+
+  def like?
+    LIKE_PATTERNS.key?(operator)
+  end
+
+  # SQLite has no default escape character, so the query names it.
+  def like_pattern
+    format(LIKE_PATTERNS[operator], scope_klass.sanitize_sql_like(value, LIKE_ESCAPE))
   end
 
   def type
@@ -152,11 +145,8 @@ class DynamicScope::Query
       end
   end
 
-  def operator_for_arel
-    {
-      begins_with: :matches,
-      ends_with: :matches
-    }[operator] || operator
+  def like_operator
+    operator == :does_not_match ? :does_not_match : :matches
   end
 
   private
