@@ -7,16 +7,25 @@ class DynamicScope::Processor
   def initialize(relation, params, config)
     @relation = relation
     @params = params
-    @config = config
+    @config = config || {}
   end
 
   # Relation#and refuses relations with different joins, includes or groups. So the first step
   # collects these from all filters, and the second step adds the conditions.
   def scope
-    scopes = @params.values.filter_map { |query| DynamicScope::Query.new(@relation, query, @config).scope }
+    scopes = queries.filter_map(&:scope)
     combined = scopes.reduce(@relation.distinct) { |memo, scope| memo.merge(scope.except(*CONDITIONS)) }
     without_conditions = combined.except(*CONDITIONS)
 
     scopes.reduce(combined) { |memo, scope| memo.and(without_conditions.merge(scope.only(*CONDITIONS))) }
+  end
+
+  private
+
+  def queries
+    return [] if @params.blank?
+
+    filters = @params.respond_to?(:values) ? @params.values : [@params]
+    filters.map { |filter| DynamicScope::Query.new(@relation, filter, @config) }
   end
 end

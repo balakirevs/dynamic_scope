@@ -6,7 +6,9 @@ RSpec.describe 'config and parameters' do
   let!(:blank) { Document.create!(name: 'Blank', note: nil, size: nil) }
 
   it 'finds everything without filters' do
-    expect(Document.dynamic_scope({}, FilterHelpers::CONFIG)).to contain_exactly(noted, other, blank)
+    [nil, '', {}].each do |params|
+      expect(Document.dynamic_scope(params, FilterHelpers::CONFIG)).to contain_exactly(noted, other, blank)
+    end
   end
 
   it 'ignores a filter without a value' do
@@ -15,17 +17,13 @@ RSpec.describe 'config and parameters' do
     end
   end
 
-  it 'accepts symbols and Rails parameters' do
+  it 'accepts symbols, strings and hashes with indifferent access as keys' do
     symbols = { '0' => { key: :size, operator: :eq, value: '4' } }
-
-    expect(Document.dynamic_scope(symbols, FilterHelpers::CONFIG)).to contain_exactly(noted)
-    expect(filter([:size, :eq, '4'])).to contain_exactly(noted)
-  end
-
-  it 'does not find string keys of a plain hash (bug in 0.5.4)' do
     strings = { '0' => { 'key' => 'size', 'operator' => 'eq', 'value' => '4' } }
 
-    expect { Document.dynamic_scope(strings, FilterHelpers::CONFIG) }.to raise_error(NoMethodError)
+    [symbols, strings, strings.with_indifferent_access].each do |params|
+      expect(Document.dynamic_scope(params, FilterHelpers::CONFIG)).to contain_exactly(noted)
+    end
   end
 
   it 'includes NULL in a negative filter when the config says so' do

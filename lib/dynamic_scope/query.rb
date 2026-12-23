@@ -3,17 +3,11 @@ require 'dynamic_scope/query_helpers'
 class DynamicScope::Query
   include DynamicScope::QueryHelpers
 
-  class UnallowedOperator < ::Exception
-  end
-
-  class InvalidValue < ::Exception
-  end
-
-  class MissingRequiredKey < ::Exception
-  end
-
-  class UnsupportedType < ::Exception
-  end
+  class UnknownKey < DynamicScope::Error; end
+  class MissingRequiredKey < DynamicScope::Error; end
+  class UnallowedOperator < DynamicScope::Error; end
+  class InvalidValue < DynamicScope::Error; end
+  class UnsupportedType < DynamicScope::Error; end
 
   REQUIRED_KEYS = [:key, :operator, :value].freeze
 
@@ -43,6 +37,7 @@ class DynamicScope::Query
     @config = _config
 
     check_query_for_missing_keys!
+    raise UnknownKey, "Query (#{@query}) has unknown key: #{query_key}" unless query_config
 
     @scope = query_config[:relation].present? ? _scope.joins(query_config[:relation]) : _scope
   end
@@ -54,7 +49,7 @@ class DynamicScope::Query
   def arel_query
     arel = scope_klass.arel_table[attribute_name]
     aq = like? ? arel.send(like_operator, like_pattern, LIKE_ESCAPE) : arel.send(operator, value_for_arel)
-    if query_param_truthy?(@query[:null] || query_config[:null]) and NEGATIVE_OPERATORS.include?(operator)
+    if query_param_truthy?(param(:null) || query_config[:null]) and NEGATIVE_OPERATORS.include?(operator)
       aq = aq.or(arel.eq(nil))
     end
     aq
@@ -71,11 +66,11 @@ class DynamicScope::Query
   end
 
   def operator
-    oper = @query[:operator].to_sym
+    oper = param(:operator).to_s.to_sym
     if OPERATORS[type].include?(oper)
       oper
     else
-      raise UnallowedOperator.new(@query), "Query (#{@query}) has unallowed operator: #{oper}"
+      raise UnallowedOperator, "Query (#{@query}) has unallowed operator: #{oper}"
     end
   end
 
@@ -84,7 +79,7 @@ class DynamicScope::Query
   end
 
   def value
-    val = query_config[:value].is_a?(Proc) ? query_config[:value].call(@query[:value]) : @query[:value]
+    val = query_config[:value].is_a?(Proc) ? query_config[:value].call(param(:value)) : param(:value)
     return nil if val.nil? || val.to_s.strip.length == 0
     case type
     when :string
@@ -94,7 +89,7 @@ class DynamicScope::Query
     when :enum
       val.split(',').each do |v|
         unless allowed_values.include?(v)
-          raise InvalidValue.new(@query), "Query (#{@query}) has invalid value: #{v}"
+          invalid_value!(v)
         end
       end
       val
@@ -113,6 +108,8 @@ class DynamicScope::Query
         false
       end
     end
+  rescue Date::Error
+    invalid_value!(val)
   end
 
   def value_for_arel
@@ -129,9 +126,9 @@ class DynamicScope::Query
   end
 
   def type
-    t = query_config[:type].to_sym
+    t = query_config[:type]&.to_sym
     unless SUPPORTED_TYPES.include?(t)
-      raise UnsupportedType.new(query_config), "Config (#{query_config}) has unsupported type: #{t}"
+      raise UnsupportedType, "Config (#{query_config}) has unsupported type: #{t}"
     end
     t
   end
@@ -150,6 +147,15 @@ class DynamicScope::Query
   end
 
   private
+
+  # Works for symbols, strings and Rails parameters.
+  def param(name)
+    @query[name].nil? ? @query[name.to_s] : @query[name]
+  end
+
+  def invalid_value!(invalid)
+    raise InvalidValue, "Query (#{@query}) has invalid value: #{invalid}"
+  end
 
   # The joins and conditions of other filters would change what a GROUP BY counts, so a grouped
   # scope becomes a subquery.
@@ -176,16 +182,16 @@ class DynamicScope::Query
 
   def check_query_for_missing_keys!
     if missing_required_keys.length > 0
-      raise MissingRequiredKey.new(@query), "Query (#{@query}) has missing keys: #{missing_required_keys}"
+      raise MissingRequiredKey, "Query (#{@query}) has missing keys: #{missing_required_keys}"
     end
   end
 
   def missing_required_keys
-    (REQUIRED_KEYS - @query.keys.map(&:to_sym))
+    @query.respond_to?(:keys) ? REQUIRED_KEYS - @query.keys.map(&:to_sym) : REQUIRED_KEYS
   end
 
   def query_key
-    @query[:key].to_sym
+    param(:key).to_s.to_sym
   end
 
   def custom_scope?

@@ -1,6 +1,7 @@
 require 'active_support'
 require 'active_support/core_ext/object/blank'
 require 'dynamic_scope/version'
+require 'dynamic_scope/error'
 require 'dynamic_scope/processor'
 require 'dynamic_scope/model'
 
