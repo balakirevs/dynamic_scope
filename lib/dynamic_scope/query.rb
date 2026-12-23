@@ -60,7 +60,8 @@ class DynamicScope::Query
   def scope
     return nil if value.blank?
     if custom_scope?
-      scope_klass.send(custom_scope_name, operator, value)
+      custom_scope = ungrouped(scope_klass.send(custom_scope_name, operator, value))
+      query_config[:relation] && custom_scope ? @scope.merge(custom_scope) : custom_scope
     else
       @scope.where(arel_query)
     end
@@ -159,6 +160,16 @@ class DynamicScope::Query
   end
 
   private
+
+  # The joins and conditions of other filters would change what a GROUP BY counts, so a grouped
+  # scope becomes a subquery.
+  def ungrouped(custom_scope)
+    return custom_scope if custom_scope.nil? || custom_scope.group_values.empty?
+
+    primary_key = scope_klass.primary_key
+    scope_klass.where(primary_key => custom_scope.except(:order, :limit, :offset).select(primary_key))
+  end
+
   def resolve_relation(klass, relation)
     if relation.is_a?(Hash)
       resolve_relation(klass.reflect_on_association(relation.first.first).klass, relation.first.last)

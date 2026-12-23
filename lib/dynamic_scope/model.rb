@@ -7,12 +7,8 @@ module DynamicScope::Model
   end
 
   class_methods do
-    def dynamic_scope(query, config = nil)
-      config ||= self.dynamic_scope_config
-      scope = DynamicScope::Processor.new(all, query, config).scope
-      all.joins(scope.joins_values).distinct
-         .includes(scope.includes_values)
-         .and(scope.distinct)
+    def dynamic_scope(params, config = nil)
+      DynamicScope::Processor.new(all, params, config || dynamic_scope_config).scope
     end
   end
 end

@@ -30,8 +30,10 @@ RSpec.describe 'combined filters' do
     expect(filter([:size, :eq, '1'], [:company_name, :eq, 'Acme'])).to contain_exactly(first)
   end
 
-  it 'cannot combine two relations (bug in 0.5.4)' do
-    expect { filter([:company_name, :eq, 'Acme'], [:person_name, :eq, 'Paul']) }.to raise_error(ArgumentError)
+  it 'combines several relations' do
+    expect(filter([:company_name, :eq, 'Acme'], [:person_name, :eq, 'Paul'])).to contain_exactly(first)
+    expect(filter([:person_name, :eq, 'Paul'], [:with_event, :eq, 'sent'], [:group_name, :eq, 'Holding']))
+      .to contain_exactly(first)
   end
 
   describe 'custom scopes' do
@@ -44,13 +46,54 @@ RSpec.describe 'combined filters' do
       expect(filter([:unfiltered, :eq, 'x'])).to contain_exactly(first, second, third)
     end
 
-    it 'cannot use a scope with a left join or a group (bug in 0.5.4)' do
-      expect { filter([:without_events, :eq, 'yes']) }.to raise_error(ArgumentError)
-      expect { filter([:event_count, :gteq, '2']) }.to raise_error(ArgumentError)
+    it 'uses a scope with a left join' do
+      expect(filter([:without_events, :eq, 'yes'])).to contain_exactly(second)
+      expect(filter([:without_events, :eq, 'yes'], [:company_name, :eq, 'Acme'])).to be_empty
     end
 
-    it 'loses the join of a relation with a custom scope (bug in 0.5.4)' do
-      expect { filter([:company_zip, :eq, '1000']).to_a }.to raise_error(ActiveRecord::StatementInvalid)
+    it 'uses a scope with GROUP BY and HAVING' do
+      expect(filter([:event_count, :gteq, '2'])).to contain_exactly(first)
+      expect(filter([:company_name, :eq, 'Acme'], [:event_count, :gteq, '1'])).to contain_exactly(first, third)
+    end
+
+    it 'does not let other filters change what a GROUP BY counts' do
+      third.comments.create!([{ author: 'Ann' }, { author: 'Ann' }])
+      first.comments.create!(author: 'Ann')
+
+      expect(filter([:event_count, :gteq, '2'], [:with_event, :eq, 'signed'])).to contain_exactly(first)
+      expect(filter([:event_count, :gteq, '2'], [:commented_by, :eq, 'Ann'])).to contain_exactly(first)
+    end
+
+    it 'calls the scope on the model of the relation' do
+      expect(filter([:company_zip, :eq, '1000'])).to contain_exactly(first, third)
+      expect(filter([:company_zip, :eq, '1000'], [:size, :eq, '3'])).to contain_exactly(third)
+    end
+  end
+
+  describe 'compared with the single filters' do
+    let(:list) do
+      [
+        [:size, :gteq, '2'], [:name, :matches, 'ir'], [:company_name, :eq, 'Acme'], [:person_name, :eq, 'Paul'],
+        [:group_name, :eq, 'Holding'], [:company_zip, :eq, '1000'], [:with_event, :eq, 'sent'],
+        [:including_event, :eq, 'sent'], [:event_count, :gteq, '2'], [:commented_by, :eq, 'Ann'],
+        [:unfiltered, :eq, 'x']
+      ]
+    end
+
+    before { [first, first, second, third].each { |document| document.comments.create!(author: 'Ann') } }
+
+    it 'finds the records that every single filter finds, for each pair in both orders' do
+      list.permutation(2) do |one, other|
+        expect(filter(one, other).to_a).to match_array(filter(one).to_a & filter(other).to_a), "#{one} and #{other}"
+      end
+    end
+
+    # The filters share one join, so both conditions must hold for the same event.
+    it 'finds less for two different conditions on the same has_many relation' do
+      expect(filter([:with_event, :eq, 'sent']).to_a & filter([:with_event, :eq, 'signed']).to_a).to eq([first])
+
+      expect(filter([:with_event, :eq, 'sent'], [:with_event, :eq, 'signed'])).to be_empty
+      expect(filter([:with_event, :eq, 'sent'], [:including_event, :eq, 'signed'])).to be_empty
     end
   end
 

@@ -36,4 +36,9 @@ ActiveRecord::Schema.define do
     t.string :label
     t.references :document
   end
+
+  create_table :comments, force: true do |t|
+    t.string :author
+    t.references :document
+  end
 end

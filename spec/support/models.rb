@@ -13,12 +13,17 @@ end
 class Event < ActiveRecord::Base
 end
 
+class Comment < ActiveRecord::Base
+end
+
 class Document < ActiveRecord::Base
   belongs_to :company
   belongs_to :person
   has_many :events
+  has_many :comments
 
   scope :with_event, ->(_operator, label) { joins(:events).where(events: { label: label }) }
+  scope :commented_by, ->(_operator, author) { joins(:comments).where(comments: { author: author }) }
   scope :including_event, ->(_operator, label) { includes(:events).where(events: { label: label }) }
   scope :without_events, ->(_operator, _value) { left_outer_joins(:events).where(events: { id: nil }) }
   scope :event_count, ->(_operator, count) { joins(:events).group(:id).having('COUNT(events.id) >= ?', count) }

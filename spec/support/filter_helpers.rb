@@ -23,6 +23,7 @@ module FilterHelpers
     person_name: { type: :string, relation: :person, attribute_name: :name },
     company_zip: { type: :string, relation: :company, scope: :zip_search },
     with_event: { type: :string, scope: true },
+    commented_by: { type: :string, scope: true },
     including_event: { type: :string, scope: true },
     without_events: { type: :string, scope: true },
     event_count: { type: :integer, scope: true },
