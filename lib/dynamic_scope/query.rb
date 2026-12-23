@@ -83,6 +83,7 @@ module DynamicScope
 
     def condition
       check_column!
+      check_range!
 
       include_null? ? comparison.or(column.eq(nil)) : comparison
     end
@@ -125,6 +126,15 @@ module DynamicScope
       return unless SINCE_OPERATORS.include?(operator)
 
       raise UnallowedOperator, "Operator #{operator} needs a custom scope for the column #{column_name}"
+    end
+
+    # ActiveRecord finds nothing for a number that is too large for the column, even with not_eq.
+    def check_range!
+      return unless %i[integer year].include?(type)
+
+      column_type = model.type_for_attribute(column_name)
+      too_large = Array(value.for_column).reject { |number| column_type.serializable?(number) }
+      raise InvalidValue, "Invalid #{type}: #{too_large.join(', ')}" if too_large.any?
     end
 
     # The model whose column or custom scope the filter uses.

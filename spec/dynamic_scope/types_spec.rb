@@ -54,6 +54,18 @@ RSpec.describe 'filter types' do
       expect(filter([:size, :eq, 1])).to contain_exactly(small)
     end
 
+    it 'rejects a number that is too large for the column' do
+      too_large = '99999999999999999999'
+
+      %i[eq not_eq gteq lteq in not_in].each do |operator|
+        expect do
+          filter([:size, operator, too_large])
+        end.to raise_error(DynamicScope::Query::InvalidValue, /#{too_large}/)
+      end
+      expect { filter([:size, :in, "1,#{too_large}"]) }.to raise_error(DynamicScope::Query::InvalidValue)
+      expect { filter([:fiscal_year, :eq, too_large]) }.to raise_error(DynamicScope::Query::InvalidValue)
+    end
+
     it 'accepts a list only for in and not_in' do
       expect(filter([:size_in, :in, '1,3'])).to contain_exactly(small, large)
 
