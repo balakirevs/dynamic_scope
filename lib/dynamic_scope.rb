@@ -1,14 +1,7 @@
+require 'active_support'
+require 'active_support/core_ext/object/blank'
 require 'dynamic_scope/version'
-require 'dynamic_scope/engine'
 require 'dynamic_scope/processor'
-require 'dynamic_scope/concerns'
+require 'dynamic_scope/model'
 
-if defined?(ActionView::Base)
-  require 'dynamic_scope/view_helpers'
-  ActionView::Base.send(:include, DynamicScope::ViewHelpers)
-end
-
-if defined?(ActiveRecord::Base)
-  require 'dynamic_scope/concerns/active_record'
-  ActiveRecord::Base.send(:include, DynamicScope::Concerns::ActiveRecord)
-end
+ActiveSupport.on_load(:active_record) { include DynamicScope::Model }

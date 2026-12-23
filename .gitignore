@@ -1,5 +1,7 @@
 /coverage
+/pkg
 /spec/reports
 /.idea
 /Gemfile.lock
+*.gem
 .DS_Store

@@ -1,2 +1,0 @@
-module DynamicScope::Concerns
-end

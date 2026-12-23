@@ -1,4 +1,7 @@
-source "http://rubygems.org"
+source 'https://rubygems.org'
 
-# Specify your gem's dependencies in railsto-datepicker.gemspec
 gemspec
+
+gem 'rake'
+gem 'rspec', '~> 3.13'
+gem 'sqlite3', '~> 2.1'

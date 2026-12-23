@@ -15,9 +15,15 @@ RSpec.describe 'loading the gem' do
     expect(ruby(code)).to eq('true')
   end
 
-  it 'does nothing when ActiveRecord is loaded later (bug in 0.5.4)' do
+  it 'adds dynamic_scope to every model when ActiveRecord is loaded later' do
     code = "require 'dynamic_scope'; require 'active_record'; print ActiveRecord::Base.respond_to?(:dynamic_scope)"
 
-    expect(ruby(code)).to eq('false')
+    expect(ruby(code)).to eq('true')
+  end
+
+  it 'does not load ActiveRecord::Base itself' do
+    code = "require 'active_record'; require 'dynamic_scope'; print ActiveRecord.autoload?(:Base).inspect"
+
+    expect(ruby(code)).to eq('"active_record/base"')
   end
 end

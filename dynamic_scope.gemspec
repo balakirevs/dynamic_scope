@@ -1,29 +1,16 @@
-# -*- encoding: utf-8 -*-
-$:.push File.expand_path("../lib", __FILE__)
-require "dynamic_scope/version"
+require_relative 'lib/dynamic_scope/version'
 
-Gem::Specification.new do |s|
-  s.name        = "dynamic_scope"
-  s.version     = DynamicScope::Version::VERSION
-  s.authors     = ["Aleksandr Balakiriev"]
-  s.email       = ["balakirevs@i.ua"]
-  s.homepage    = ""
-  s.summary     = %q{Dynamic scope for rails}
-  s.description = %q{Helpers and angular module to make fancy dynamic scopes with arel.}
+Gem::Specification.new do |spec|
+  spec.name = 'dynamic_scope'
+  spec.version = DynamicScope::Version::VERSION
+  spec.authors = ['Aleksandr Balakiriev']
+  spec.email = ['balakirevs@i.ua']
+  spec.summary = 'Builds ActiveRecord queries from filter parameters'
 
-  s.required_ruby_version = ">= 3.2.0"
+  spec.required_ruby_version = '>= 3.3'
 
-  s.files       = `git ls-files -z`.split("\x0").reject do |f|
-    f.match(%r{^(test|spec|features)/})
-  end
-  s.bindir       = "exe"
-  s.executables  = s.files.grep(%r{^exe/}) { |f| File.basename(f) }
-  s.require_paths = ["lib"]
+  spec.files = Dir['lib/**/*.rb', 'README.md']
 
-  s.add_dependency('sass-rails', '>= 6.0')
-  s.add_dependency('coffee-rails', '>= 5.0')
-  s.add_dependency('i18n-js', '~> 3.9.2')
-
-  s.add_development_dependency "rspec", "~> 3.13"
-  s.add_development_dependency "rails", ">= 8.0"
+  spec.add_dependency 'activerecord', '>= 8.1', '< 9'
+  spec.add_dependency 'activesupport', '>= 8.1', '< 9'
 end
