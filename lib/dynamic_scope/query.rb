@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'dynamic_scope/custom_scope'
 require 'dynamic_scope/value'
 
 module DynamicScope
@@ -145,17 +146,9 @@ module DynamicScope
 
     def custom_scope
       name = @config[:scope] == true ? @key : @config[:scope]
-      scope = ungrouped(model.send(name, operator, value.cast))
+      scope = CustomScope.new(model, name, @relation).call(operator, value.cast)
 
       @config[:relation] && scope ? relation_with_join.merge(scope) : scope
-    end
-
-    # The joins and conditions of other filters would change what a GROUP BY counts, so a grouped
-    # scope becomes a subquery.
-    def ungrouped(scope)
-      return scope if scope.nil? || scope.group_values.empty?
-
-      model.where(model.primary_key => scope.except(:order, :limit, :offset).select(model.primary_key))
     end
   end
 end

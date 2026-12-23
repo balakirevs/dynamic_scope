@@ -29,6 +29,8 @@ module FilterHelpers
     including_event: { type: :string, scope: true },
     without_events: { type: :string, scope: true },
     event_count: { type: :integer, scope: true },
+    busy: { type: :integer, scope: true },
+    busiest: { type: :integer, scope: true },
     unfiltered: { type: :string, scope: true },
     price: { type: :money }
   }.freeze

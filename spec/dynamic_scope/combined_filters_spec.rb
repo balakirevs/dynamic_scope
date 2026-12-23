@@ -58,6 +58,22 @@ RSpec.describe 'combined filters' do
       expect(filter([:company_name, :eq, 'Acme'], [:event_count, :gteq, '1'])).to contain_exactly(first, third)
     end
 
+    it 'uses a grouped scope with its own SELECT' do
+      expect(filter([:busy, :gteq, '2'])).to contain_exactly(first)
+      expect(filter([:company_name, :eq, 'Acme'], [:busy, :gteq, '1'])).to contain_exactly(first, third)
+    end
+
+    it 'refuses a grouped scope with a limit of its own' do
+      expect { filter([:busiest, :eq, '1']) }.to raise_error(ArgumentError, /busiest.*limit/)
+    end
+
+    it 'accepts a grouped scope when only the starting relation has a limit' do
+      from = Document.order(size: :desc).limit(1)
+
+      expect(filter([:event_count, :gteq, '1'], from: from)).to eq([third])
+      expect(filter([:busy, :gteq, '1'], from: from)).to eq([third])
+    end
+
     it 'does not let other filters change what a GROUP BY counts' do
       third.comments.create!([{ author: 'Ann' }, { author: 'Ann' }])
       first.comments.create!(author: 'Ann')
@@ -78,6 +94,7 @@ RSpec.describe 'combined filters' do
         [:size, :gteq, '2'], [:name, :matches, 'ir'], [:company_name, :eq, 'Acme'], [:person_name, :eq, 'Paul'],
         [:group_name, :eq, 'Holding'], [:company_zip, :eq, '1000'], [:with_event, :eq, 'sent'],
         [:including_event, :eq, 'sent'], [:event_count, :gteq, '2'], [:commented_by, :eq, 'Ann'],
+        [:busy, :gteq, '1'],
         [:unfiltered, :eq, 'x']
       ]
     end
