@@ -198,8 +198,4 @@ class DynamicScope::Query
       query_key
     end
   end
-
-  def use_outer_join?
-    NEGATIVE_OPERATORS.include?(operator)
-  end
 end

@@ -4,8 +4,4 @@ module DynamicScope::QueryHelpers
   def query_param_truthy?(value)
     TRUTHY_VALUES.include?(value)
   end
-
-  def query_param_falsy?(value)
-    !query_param_truthy?(value)
-  end
 end
