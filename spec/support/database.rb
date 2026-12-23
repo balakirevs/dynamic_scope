@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # SQLite in memory by default. DATABASE_URL selects another database, for example
 # mysql2://root:root@127.0.0.1/dynamic_scope_test
 ActiveRecord::Base.establish_connection(ENV.fetch('DATABASE_URL', 'sqlite3::memory:'))

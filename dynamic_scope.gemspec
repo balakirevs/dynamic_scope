@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require_relative 'lib/dynamic_scope/version'
 
 Gem::Specification.new do |spec|
@@ -6,6 +8,8 @@ Gem::Specification.new do |spec|
   spec.authors = ['Aleksandr Balakiriev']
   spec.email = ['balakirevs@i.ua']
   spec.summary = 'Builds ActiveRecord queries from filter parameters'
+
+  spec.metadata['rubygems_mfa_required'] = 'true'
 
   spec.required_ruby_version = '>= 3.3'
 

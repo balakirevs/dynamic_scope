@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 module FilterHelpers
   CONFIG = {
     name: { type: :string },
@@ -40,10 +42,5 @@ module FilterHelpers
 
   def filter(*list, from: Document.all)
     from.dynamic_scope(filters(*list), CONFIG)
-  end
-
-  # Table and column names without the quotes that differ between databases.
-  def sql(relation)
-    relation.to_sql.delete('"`')
   end
 end

@@ -1,10 +1,13 @@
+# frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe 'filter types' do
   describe 'string' do
     let!(:contract) { Document.create!(name: 'Contract') }
     let!(:tract) { Document.create!(name: 'Tract house') }
-    let!(:unnamed) { Document.create!(name: nil) }
+
+    before { Document.create!(name: nil) }
 
     it 'supports every string operator' do
       expect(filter([:name, :eq, 'Contract'])).to contain_exactly(contract)

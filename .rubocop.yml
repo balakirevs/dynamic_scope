@@ -1,0 +1,29 @@
+plugins:
+  - rubocop-rspec
+
+AllCops:
+  NewCops: enable
+  SuggestExtensions: false
+  TargetRubyVersion: 3.3
+
+Metrics/ClassLength:
+  CountAsOne:
+    - hash
+
+Style/Documentation:
+  Exclude:
+    - spec/**/*
+
+# An example that describes one behaviour with several operators or values reads better in one piece.
+RSpec/MultipleExpectations:
+  Enabled: false
+
+RSpec/ExampleLength:
+  Max: 10
+
+# The examples describe behaviour that several classes produce together.
+RSpec/DescribeClass:
+  Enabled: false
+
+RSpec/MultipleMemoizedHelpers:
+  Max: 8
