@@ -51,6 +51,7 @@ RSpec.describe DynamicScope::Error do
   it 'reports an invalid date' do
     expect { filter([:signed_on, :eq, '2026-13-45']) }.to raise_query_error(:InvalidValue, /2026-13-45/)
     expect { filter([:due_at, :eq, '2026-13-45']) }.to raise_query_error(:InvalidValue, /2026-13-45/)
+    expect { filter([:signed_on, :eq, '2' * 200]) }.to raise_query_error(:InvalidValue, /222/)
     expect { filter([:due_at, :eq, 'soon']) }.to raise_query_error(:InvalidValue, /soon/)
   end
 

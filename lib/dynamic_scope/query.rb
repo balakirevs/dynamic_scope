@@ -1,3 +1,4 @@
+# One filter of a request. Checks it against the config and turns it into a relation.
 class DynamicScope::Query
   class UnknownKey < DynamicScope::Error; end
   class MissingRequiredKey < DynamicScope::Error; end
@@ -5,98 +6,96 @@ class DynamicScope::Query
   class InvalidValue < DynamicScope::Error; end
   class UnsupportedType < DynamicScope::Error; end
 
-  REQUIRED_KEYS = [:key, :operator, :value].freeze
-
-  SUPPORTED_TYPES = [:integer, :string, :enum, :year, :month, :date, :date_future, :datetime, :boolean].freeze
+  REQUIRED_KEYS = %i[key operator value].freeze
 
   OPERATORS = {
-    integer:     [:eq, :not_eq, :gteq, :lteq, :in, :not_in],
-    string:      [:matches, :does_not_match, :begins_with, :ends_with, :eq, :not_eq],
-    enum:        [:eq, :not_eq, :in, :not_in],
-    year:        [:eq, :gteq, :lteq],
-    month:       [:eq, :gteq, :lteq, :eq_since, :gteq_since, :lteq_since],
-    date:        [:eq, :gteq, :lteq],
-    date_future: [:eq, :gteq, :lteq],
-    datetime:    [:eq, :gteq, :lteq],
-    boolean:     [:eq, :not_eq]
+    integer: %i[eq not_eq gteq lteq in not_in],
+    string: %i[matches does_not_match begins_with ends_with eq not_eq],
+    enum: %i[eq not_eq in not_in],
+    year: %i[eq gteq lteq],
+    month: %i[eq gteq lteq eq_since gteq_since lteq_since],
+    date: %i[eq gteq lteq],
+    date_future: %i[eq gteq lteq],
+    datetime: %i[eq gteq lteq],
+    boolean: %i[eq not_eq]
   }.freeze
 
-  LIST_OPERATORS = [:in, :not_in].freeze
-  NEGATIVE_OPERATORS = [:not_eq, :does_not_match, :not_in].freeze
+  LIST_OPERATORS = %i[in not_in].freeze
+  NEGATIVE_OPERATORS = %i[not_eq does_not_match not_in].freeze
+  SINCE_OPERATORS = %i[eq_since gteq_since lteq_since].freeze
 
-  TRUE_VALUES = ['1', 'true', true].freeze
-  FALSE_VALUES = ['0', 'false', false].freeze
   LIKE_PATTERNS = { matches: '%%%s%%', does_not_match: '%%%s%%', begins_with: '%s%%', ends_with: '%%%s' }.freeze
   LIKE_ESCAPE = '\\'.freeze
 
-  attr_accessor :query, :config
+  TRUE_VALUES = ['1', 'true', true].freeze
+  FALSE_VALUES = ['0', 'false', false].freeze
+  DATE_COLUMNS = %i[date datetime timestamp timestamptz].freeze
 
-  def initialize(_scope, _query, _config)
-    @query = _query
-    @config = _config
+  def initialize(relation, query, config)
+    @relation = relation
+    @query = query
+    check_required_keys!
 
-    check_query_for_missing_keys!
-    raise UnknownKey, "Query (#{@query}) has unknown key: #{query_key}" unless query_config
-
-    @scope = query_config[:relation].present? ? _scope.joins(query_config[:relation]) : _scope
+    @key = param(:key).to_s.to_sym
+    @config = config[@key] || raise(UnknownKey, "Query (#{query}) has unknown key: #{@key}")
+    @raw_value = @config[:value].is_a?(Proc) ? @config[:value].call(param(:value)) : param(:value)
   end
 
-  def query_config
-    @config[query_key]
-  end
-
-  def arel_query
-    arel = scope_klass.arel_table[attribute_name]
-    aq = like? ? arel.send(like_operator, like_pattern, LIKE_ESCAPE) : arel.send(operator, value_for_arel)
-    if TRUE_VALUES.include?(param(:null) || query_config[:null]) and NEGATIVE_OPERATORS.include?(operator)
-      aq = aq.or(arel.eq(nil))
-    end
-    aq
-  end
-
+  # Returns nil when there is nothing to filter.
   def scope
-    return if raw_value.to_s.strip.empty?
-    return @scope.where(arel_query) unless custom_scope?
+    return if @raw_value.to_s.strip.empty?
 
-    custom_scope = ungrouped(scope_klass.send(custom_scope_name, operator, value))
-    query_config[:relation] && custom_scope ? @scope.merge(custom_scope) : custom_scope
+    @config[:scope].present? ? custom_scope : relation_with_join.where(condition)
+  end
+
+  private
+
+  # Works for symbols, strings and Rails parameters.
+  def param(name)
+    @query[name].nil? ? @query[name.to_s] : @query[name]
+  end
+
+  def check_required_keys!
+    missing = @query.respond_to?(:keys) ? REQUIRED_KEYS - @query.keys.map(&:to_sym) : REQUIRED_KEYS
+    raise MissingRequiredKey, "Query (#{@query.inspect}) has missing keys: #{missing.join(', ')}" if missing.any?
+  end
+
+  def type
+    @type ||= @config[:type]&.to_sym.tap do |type|
+      raise UnsupportedType, "Key #{@key} has unsupported type: #{type.inspect}" unless OPERATORS.key?(type)
+    end
   end
 
   def operator
-    oper = param(:operator).to_s.to_sym
-    if OPERATORS[type].include?(oper)
-      oper
-    else
-      raise UnallowedOperator, "Query (#{@query}) has unallowed operator: #{oper}"
+    @operator ||= param(:operator).to_s.to_sym.tap do |operator|
+      next if OPERATORS[type].include?(operator)
+
+      raise UnallowedOperator, "Query (#{@query}) has unallowed operator: #{operator}"
     end
   end
 
-  def attribute_name
-    (query_config[:attribute_name] || query_key).to_sym
+  def list_operator?
+    LIST_OPERATORS.include?(operator)
   end
 
-  def raw_value
-    query_config[:value].is_a?(Proc) ? query_config[:value].call(param(:value)) : param(:value)
-  end
+  # --- Values
 
   def value
-    invalid_value! if raw_value.respond_to?(:each)
+    invalid_value! if @raw_value.respond_to?(:each)
 
     case type
-    when :string, :year, :month then raw_value.to_s
+    when :string, :year, :month then @raw_value.to_s
     when :integer then integer_value
     when :enum then enum_value
-    when :date, :date_future then Date.parse(raw_value.to_s)
+    when :date, :date_future then date_value
     when :datetime then datetime_value
     when :boolean then boolean_value
     end
-  rescue Date::Error
-    invalid_value!
   end
 
   # Text without a number is 0, as in String#to_i.
   def integer_value
-    text = raw_value.to_s
+    text = @raw_value.to_s
     return text.to_i unless text.include?(',')
 
     list_operator? ? text.split(',').map(&:to_i) : invalid_value!
@@ -107,128 +106,126 @@ class DynamicScope::Query
     unknown = enum_list - allowed_values
     invalid_value!(unknown.join(', ')) if unknown.any?
 
-    raw_value.to_s
+    @raw_value.to_s
   end
 
-  # "a,b" is a list of two values. "a\\,b" is one value with a comma.
+  # "a,b" is a list of two values. "a\,b" is one value with a comma.
   def enum_list
-    text = raw_value.to_s
+    text = @raw_value.to_s
     return [text] if allowed_values.include?(text)
 
-    text.split(/(?<!\\),/).map { |item| item.gsub('\\,', ',') }
+    text.split(/(?<!\\),/).map { |item| item.gsub('\,', ',') }
   end
 
-  def boolean_value
-    return true if TRUE_VALUES.include?(raw_value)
-    return false if FALSE_VALUES.include?(raw_value)
+  def allowed_values
+    @config[:values] || []
+  end
 
+  def date_value
+    Date.parse(@raw_value.to_s)
+  rescue ArgumentError
     invalid_value!
   end
 
   # Time.zone.parse returns nil for text without a date, and raises ArgumentError for an invalid date.
   def datetime_value
     zone = Time.zone || ActiveSupport::TimeZone['UTC']
-    zone.parse(raw_value.to_s) || invalid_value!
+    zone.parse(@raw_value.to_s) || invalid_value!
   rescue ArgumentError
     invalid_value!
   end
 
-  def value_for_arel
+  def boolean_value
+    return true if TRUE_VALUES.include?(@raw_value)
+    return false if FALSE_VALUES.include?(@raw_value)
+
+    invalid_value!
+  end
+
+  def invalid_value!(invalid = @raw_value)
+    raise InvalidValue, "Query (#{@query}) has invalid value: #{invalid}"
+  end
+
+  # --- Condition on a column
+
+  def condition
+    check_column!
+
+    include_null? ? comparison.or(column.eq(nil)) : comparison
+  end
+
+  def comparison
     checked = value
-    type == :enum && list_operator? ? enum_list : checked
-  end
+    return column.public_send(like_operator, like_pattern, LIKE_ESCAPE) if LIKE_PATTERNS.key?(operator)
 
-  def list_operator?
-    LIST_OPERATORS.include?(operator)
-  end
-
-  def like?
-    LIKE_PATTERNS.key?(operator)
-  end
-
-  # SQLite has no default escape character, so the query names it.
-  def like_pattern
-    format(LIKE_PATTERNS[operator], scope_klass.sanitize_sql_like(value, LIKE_ESCAPE))
-  end
-
-  def type
-    t = query_config[:type]&.to_sym
-    unless SUPPORTED_TYPES.include?(t)
-      raise UnsupportedType, "Config (#{query_config}) has unsupported type: #{t}"
-    end
-    t
-  end
-
-  def scope_klass
-    @scope_klass ||=
-      if query_config[:relation]
-        resolve_relation(@scope.klass, query_config[:relation])
-      else
-        @scope.klass
-      end
+    column.public_send(operator, type == :enum && list_operator? ? enum_list : checked)
   end
 
   def like_operator
     operator == :does_not_match ? :does_not_match : :matches
   end
 
-  private
-
-  # Works for symbols, strings and Rails parameters.
-  def param(name)
-    @query[name].nil? ? @query[name.to_s] : @query[name]
+  # SQLite has no default escape character, so the query names it.
+  def like_pattern
+    format(LIKE_PATTERNS[operator], model.sanitize_sql_like(value, LIKE_ESCAPE))
   end
 
-  def invalid_value!(invalid = raw_value)
-    raise InvalidValue, "Query (#{@query}) has invalid value: #{invalid}"
+  def include_null?
+    NEGATIVE_OPERATORS.include?(operator) && TRUE_VALUES.include?(param(:null) || @config[:null])
+  end
+
+  def column
+    model.arel_table[column_name]
+  end
+
+  def column_name
+    (@config[:attribute_name] || @key).to_sym
+  end
+
+  # A year or a month is compared as it is. That works for an integer or a string column, not for a date.
+  def check_column!
+    return unless %i[year month].include?(type)
+
+    column_type = model.type_for_attribute(column_name).type
+    if DATE_COLUMNS.include?(column_type)
+      raise UnsupportedType, "Type #{type} needs a custom scope for the #{column_type} column #{column_name}"
+    end
+    return unless SINCE_OPERATORS.include?(operator)
+
+    raise UnallowedOperator, "Operator #{operator} needs a custom scope for the column #{column_name}"
+  end
+
+  # --- Relation and custom scope
+
+  # The model whose column or custom scope the filter uses.
+  def model
+    @model ||= related_model(@relation.klass, @config[:relation])
+  end
+
+  def related_model(model, relation)
+    case relation
+    when nil then model
+    when Hash then related_model(related_model(model, relation.keys.first), relation.values.first)
+    else model.reflect_on_association(relation).klass
+    end
+  end
+
+  def relation_with_join
+    @config[:relation] ? @relation.joins(@config[:relation]) : @relation
+  end
+
+  def custom_scope
+    name = @config[:scope] == true ? @key : @config[:scope]
+    scope = ungrouped(model.send(name, operator, value))
+
+    @config[:relation] && scope ? relation_with_join.merge(scope) : scope
   end
 
   # The joins and conditions of other filters would change what a GROUP BY counts, so a grouped
   # scope becomes a subquery.
-  def ungrouped(custom_scope)
-    return custom_scope if custom_scope.nil? || custom_scope.group_values.empty?
+  def ungrouped(scope)
+    return scope if scope.nil? || scope.group_values.empty?
 
-    primary_key = scope_klass.primary_key
-    scope_klass.where(primary_key => custom_scope.except(:order, :limit, :offset).select(primary_key))
-  end
-
-  def resolve_relation(klass, relation)
-    if relation.is_a?(Hash)
-      resolve_relation(klass.reflect_on_association(relation.first.first).klass, relation.first.last)
-    elsif relation.is_a?(Symbol)
-      klass.reflect_on_association(relation).klass
-    else
-      raise
-    end
-  end
-
-  def allowed_values
-    query_config[:values] || []
-  end
-
-  def check_query_for_missing_keys!
-    if missing_required_keys.length > 0
-      raise MissingRequiredKey, "Query (#{@query}) has missing keys: #{missing_required_keys}"
-    end
-  end
-
-  def missing_required_keys
-    @query.respond_to?(:keys) ? REQUIRED_KEYS - @query.keys.map(&:to_sym) : REQUIRED_KEYS
-  end
-
-  def query_key
-    param(:key).to_s.to_sym
-  end
-
-  def custom_scope?
-    query_config[:scope].present?
-  end
-
-  def custom_scope_name
-    if query_config[:scope].is_a?(Symbol) || query_config[:scope].is_a?(String)
-      query_config[:scope]
-    else
-      query_key
-    end
+    model.where(model.primary_key => scope.except(:order, :limit, :offset).select(model.primary_key))
   end
 end

@@ -167,10 +167,18 @@ RSpec.describe 'filter types' do
       end
     end
 
-    it 'finds nothing in a date column (bug in 0.5.4)' do
-      expect(sql(filter([:signed_month, :eq, '2026-05']))).to end_with('documents.signed_on = NULL')
-      expect(sql(filter([:signed_year, :gteq, '2026']))).to end_with('documents.signed_on >= NULL')
-      expect { filter([:signed_month, :eq_since, '2026-05']) }.to raise_error(NoMethodError)
+    it 'needs a custom scope for a date or datetime column' do
+      [[:signed_month, '2026-05'], [:due_month, '2026-05'], [:signed_year, '2026']].each do |key, value|
+        expect { filter([key, :eq, value]) }.to raise_error(DynamicScope::Query::UnsupportedType, /custom scope/)
+      end
+      expect { filter([:signed_month, :eq_since, '2026-05']) }.to raise_error(DynamicScope::Query::UnsupportedType)
+    end
+
+    it 'needs a custom scope for the _since operators' do
+      %i[eq_since gteq_since lteq_since].each do |operator|
+        expect { filter([:period, operator, '2026-05']) }
+          .to raise_error(DynamicScope::Query::UnallowedOperator, /custom scope/)
+      end
     end
   end
 end
