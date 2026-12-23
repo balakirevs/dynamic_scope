@@ -20,15 +20,17 @@ The models:
 class Document < ApplicationRecord
   belongs_to :company
 
-  scope :signed_in, lambda { |operator, month|
-    first_day = Date.strptime(month, '%Y-%m')
+  scope :signed_in, ->(operator, value) do
+    month = Date.strptime(value, '%Y-%m')
 
     case operator
-    when :eq then where(signed_on: first_day.all_month)
-    when :gteq then where(signed_on: first_day..)
-    when :lteq then where(signed_on: ..first_day.end_of_month)
+    when :eq then where(signed_on: month.all_month)
+    when :gteq then where(signed_on: month..)
+    when :lteq then where(signed_on: ..month.end_of_month)
     end
-  }
+  rescue Date::Error
+    raise DynamicScope::Query::InvalidValue, "Invalid month: #{value}"
+  end
 end
 ```
 
@@ -96,7 +98,7 @@ A record must match all filters. Without parameters, the relation finds every re
 | Type | Operators | Value |
 | --- | --- | --- |
 | `string` | `eq`, `not_eq`, `matches`, `does_not_match`, `begins_with`, `ends_with` | Text. `%` and `_` are normal characters. |
-| `integer` | `eq`, `not_eq`, `gteq`, `lteq`, `in`, `not_in` | A number, or a list such as `1,2` for `in` and `not_in`. Text without a number counts as 0. |
+| `integer` | `eq`, `not_eq`, `gteq`, `lteq`, `in`, `not_in` | A number, or a list such as `1,2` for `in` and `not_in`. Text counts as the number at its start, or 0: `10 000` is 10. |
 | `enum` | `eq`, `not_eq`, `in`, `not_in` | One of `values`, or a list such as `bill,offer` for `in` and `not_in`. In a list, write a comma inside a value as `\,`. |
 | `boolean` | `eq`, `not_eq` | `1`, `true`, `0` or `false` |
 | `date`, `date_future` | `eq`, `gteq`, `lteq` | A date such as `2026-05-31`. Both types filter in the same way. |
@@ -106,7 +108,8 @@ A record must match all filters. Without parameters, the relation finds every re
 
 `gteq` means "at least" and `lteq` means "at most".
 
-`year` and `month` have limits. The gem compares the value with the column as it is, so a year works
+`year` and `month` have limits. **The gem does not check their values**, so `abc` reaches the column or
+your custom scope as it is. It compares the value with the column as it is, so a year works
 for an integer column and a month for a string column. For a date or datetime column, and for the
 three `_since` operators, you need a custom scope. Without one, the gem raises an error.
 
@@ -134,19 +137,30 @@ Document.dynamic_scope(params[:filters])
 ## Custom scopes
 
 With `scope: true`, the filter calls the scope with the same name as the key. `scope: :other_name`
-calls another one. The scope receives the operator as a symbol and the checked value, and returns a
-relation. If it returns `nil`, the filter is ignored.
+calls another one. The scope receives the operator as a symbol and the value, and returns a relation.
+If it returns `nil`, the filter is ignored.
 
 - An `enum` arrives as text, also when it is a list. An `integer` list arrives as an array.
-- `year` and `month` arrive as text.
+- `year` and `month` arrive as text that the gem has **not** checked. The scope must handle values such
+  as `abc` itself. Raise `DynamicScope::Query::InvalidValue`, as in the example, so that `rescue_from`
+  catches it.
+- Values of the other types are checked before the scope is called.
 - With `relation`, the gem calls the scope of the related model.
 
-The scope may use joins, includes and `GROUP BY`. Filters on the same association share one join. So
+The scope may use joins, includes and `GROUP BY`. A scope with `GROUP BY` runs as a subquery:
+
+- If it has its own `select`, the primary key must be part of it, for example
+  `select('documents.*, COUNT(events.id) AS total')`. The extra columns are not in the result.
+- It counts all rows that match the relation you start from. Other filters do not change the count.
+- Its order has no effect. A `limit` or `offset` raises `ArgumentError`, because that is a mistake in the
+  code and not in the request.
+
+Filters on the same association share one join. So
 two filters on a `has_many` association find only records where one associated row matches both.
 
 ## Errors
 
-Every error inherits from `DynamicScope::Error`, which is a `StandardError`. The classes are in
+Every error about a filter inherits from `DynamicScope::Error`, which is a `StandardError`. The classes are in
 `DynamicScope::Query`.
 
 | Error | Cause |
@@ -154,7 +168,7 @@ Every error inherits from `DynamicScope::Error`, which is a `StandardError`. The
 | `UnknownKey` | The config has no such key. |
 | `MissingRequiredKey` | A filter has no `key`, `operator` or `value`. |
 | `UnallowedOperator` | The type does not support the operator, or the operator needs a custom scope. |
-| `InvalidValue` | The value does not fit the type: an invalid date, or an enum value that is not allowed. |
+| `InvalidValue` | The value does not fit the type: an invalid date, an enum value that is not allowed, or a number that is too large for the column. |
 | `UnsupportedType` | A mistake in the config: the type does not exist, or it needs a custom scope. |
 
 A user can cause the first four by typing a value or changing the URL. The `rescue_from` in the
