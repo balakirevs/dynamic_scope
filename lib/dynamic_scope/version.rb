@@ -2,6 +2,6 @@
 
 module DynamicScope
   module Version
-    VERSION = '0.5.4'
+    VERSION = '1.0.0'
   end
 end
