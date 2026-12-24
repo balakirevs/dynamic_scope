@@ -27,3 +27,6 @@ RSpec/DescribeClass:
 
 RSpec/MultipleMemoizedHelpers:
   Max: 8
+
+Gemspec/RequireMFA:
+  Enabled: false
